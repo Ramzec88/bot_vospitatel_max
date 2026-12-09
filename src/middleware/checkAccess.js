@@ -2,7 +2,15 @@ import { ADMIN_IDS, TIER_LIMITS } from '../config.js';
 import { getUserTier, setUserTier, createOrUpdateUser } from '../database/db.js';
 
 export async function checkAccess(ctx, next) {
-  const userId = ctx.user?.user_id;
+  let userId;
+  try {
+    userId = ctx.user?.user_id;
+  } catch (err) {
+    // Библиотека @maxhub/max-bot-api падает на некоторых нестандартных update
+    // (например message_created без поля message) — пропускаем такие тихо.
+    console.warn('[checkAccess] не удалось получить ctx.user, пропускаем update:', err.message);
+    return next();
+  }
   if (!userId) return next();
 
   // bot_started и /start пропускаем — deeplink должен сработать первым
