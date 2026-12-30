@@ -48,6 +48,7 @@ test('Лавка чудес — от входа до нового круга', {
   const state = async () => (await db.query('SELECT * FROM max_wishes_2027 WHERE user_id=$1', [user])).rows[0];
   await handleBotStarted(ctx);
   assert.equal(last().image, '00.jpg');
+  assert.match(last().text, /А теперь ваша очередь!/);
   const original = last().buttons;
   const { ids } = (await state()).offer;
   assert.equal(new Set(ids).size, 3);
@@ -64,12 +65,14 @@ test('Лавка чудес — от входа до нового круга', {
   assert.equal(first.image, String(ids[1]).padStart(2,'0') + '.jpg');
   assert.equal(first.image, log.at(-2).image);
   assert.deepEqual((await state()).opened, [ids[1]]);
+  assert.match(first.text, /Поделитесь открыткой/);
   await click(first.buttons[0]);
+  assert.match(log.at(-2).text, /Перешлите/);
   assert.deepEqual(last(), { text: '', image: first.image, buttons: undefined });
   await click(first.buttons[1]);
   assert.match(last().text, /https:\/\/max.ru\/test_bot\?start=gift2027/);
   await handleBotStarted({ ...ctx, user: { user_id: -user }, startPayload: 'gift2027' });
-  assert.match(last().text, /О тебе вспомнили/);
+  assert.match(last().text, /О вас вспомнили/);
   await handleCallback({ ...ctx, user: { user_id: -user }, callback: { payload: last().buttons[0].payload } });
   assert.deepEqual((await state()).opened, [ids[1]]);
   const seen = new Set([first.image]);
