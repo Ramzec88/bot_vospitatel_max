@@ -132,6 +132,7 @@ export async function wishCallback(ctx, data) {
     if (action === 'invite') {
       const name = (ctx.botInfo?.username || config.botUsername || (await ctx.api.getMyInfo()).username)?.replace(/^@/, '');
       if (!name) throw new Error('BOT_USERNAME');
+      await ctx.reply(m.inviteHint);
       return ctx.reply(m.invite.replace('{BOT_URL}', 'https://max.ru/' + name + '?start=gift2027'));
     }
     if (action === 'reset' && token === String(p.round_no) && p.opened.length === total) {
