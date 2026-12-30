@@ -100,6 +100,12 @@ export async function handleCallback(ctx) {
     return;
   }
 
+  if (data === 'admin:wishes') {
+    await ctx.answerOnCallback({}).catch(() => {});
+    const { handleWishStats } = await import('./admin.js');
+    return handleWishStats(ctx);
+  }
+
   // admin:stats
   if (data === 'admin:stats') {
     const { sendAnalytics } = await import('./admin.js');
