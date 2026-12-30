@@ -82,7 +82,13 @@ test('Лавка чудес — от входа до нового круга', {
   await click(first.buttons[0]);
   assert.match(log.at(-2).text, /Перешлите/);
   assert.deepEqual(last(), { text: '', image: first.image, buttons: undefined });
+  assert.equal(first.buttons[1].text, '🎁 Предложить выбрать сюрприз');
+  const beforeInvite = log.length;
   await click(first.buttons[1]);
+  assert.equal(log.length, beforeInvite + 2);
+  assert.equal(log.at(-2).text, 'Перешлите следующее сообщение тому, кому хотите подарить сюрприз.');
+  assert.doesNotMatch(last().text, /Перешлите/);
+  assert.match(last().text, /выберите одну из трёх коробочек/);
   assert.match(last().text, /https:\/\/max.ru\/test_bot\?start=gift2027/);
   await handleBotStarted({ ...ctx, user: { user_id: -user }, startPayload: 'gift2027' });
   assert.match(last().text, /О вас вспомнили/);
