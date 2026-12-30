@@ -62,6 +62,14 @@ export async function initDatabase() {
     );
   `);
 
+  await pool.query(`
+    ALTER TABLE max_wishes_2027 ADD COLUMN IF NOT EXISTS cycle_cards INTEGER[];
+    ALTER TABLE max_wishes_2027_draws ADD COLUMN IF NOT EXISTS level TEXT;
+    ALTER TABLE max_wishes_2027_draws ADD COLUMN IF NOT EXISTS prize_id BIGINT;
+    CREATE UNIQUE INDEX IF NOT EXISTS max_wishes_one_per_level
+      ON max_wishes_2027_draws(user_id, level) WHERE prize_id IS NOT NULL;
+  `);
+
   // Новогодние предсказания (общие с Telegram-ботом — одна БД, один пул призов)
   await pool.query(`
     CREATE TABLE IF NOT EXISTS fortune_events (
@@ -349,8 +357,8 @@ export async function getUserFortuneHistory(userId) {
  * Атомарно резервирует свободный код за пользователем (без race condition).
  * Возвращает строку приза или null, если свободных кодов нет.
  */
-export async function claimPrize(type, userId) {
-  const { rows } = await pool.query(
+export async function claimPrize(type, userId, client = pool) {
+  const { rows } = await client.query(
     `UPDATE fortune_prizes
      SET used_by = $2, used_at = NOW()
      WHERE id = (
@@ -362,7 +370,7 @@ export async function claimPrize(type, userId) {
        LIMIT 1
        FOR UPDATE SKIP LOCKED
      )
-     RETURNING *`,
+     RETURNING *, to_char(expires_at, 'DD.MM.YYYY') AS until`,
     [type, userId],
   );
   return rows[0] || null;
@@ -393,18 +401,31 @@ export async function withWishPlayer(userId, play) {
     await play(player, {
       async lookup(token) {
         const { rows } = await client.query(
-          'SELECT card FROM max_wishes_2027_draws WHERE user_id=$1 AND token=$2', [userId, token]);
-        return rows[0]?.card;
+          `SELECT d.card, d.level, p.code, to_char(p.expires_at, 'DD.MM.YYYY') AS until
+           FROM max_wishes_2027_draws d LEFT JOIN fortune_prizes p
+             ON p.id=d.prize_id AND p.used_by=d.user_id AND p.prize_type=d.level
+           WHERE d.user_id=$1 AND d.token=$2`, [userId, token]);
+        return rows[0];
       },
-      async record(token, card) {
+      async record(token, card, { level, award }) {
+        let prize;
+        if (award && (level === 'silver' || level === 'gold')) {
+          // Строка игрока уже заблокирована. Лимит действует для всех кругов.
+          const prior = await client.query(
+            `SELECT 1 FROM max_wishes_2027_draws
+             WHERE user_id=$1 AND level=$2 AND prize_id IS NOT NULL`, [userId, level]);
+          if (!prior.rowCount) prize = await claimPrize(level, userId, client);
+        }
         await client.query(
-          'INSERT INTO max_wishes_2027_draws(user_id,token,round_no,card) VALUES ($1,$2,$3,$4)',
-          [userId, token, player.round_no, card]);
+          `INSERT INTO max_wishes_2027_draws(user_id,token,round_no,card,level,prize_id)
+           VALUES ($1,$2,$3,$4,$5,$6)`,
+          [userId, token, player.round_no, card, level, prize?.id]);
+        return { card, level, code: prize?.code, until: prize?.until };
       },
     });
     await client.query(`UPDATE max_wishes_2027 SET round_no=$2, opened=$3, offer=$4,
-      visits=$5, invitations=$6 WHERE user_id=$1`,
-      [userId, player.round_no, player.opened, player.offer, player.visits, player.invitations]);
+      visits=$5, invitations=$6, cycle_cards=$7 WHERE user_id=$1`,
+      [userId, player.round_no, player.opened, player.offer, player.visits, player.invitations, player.cycle_cards]);
     await client.query('COMMIT');
   } catch (err) {
     await client.query('ROLLBACK');

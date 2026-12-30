@@ -1,3 +1,4 @@
+import { drawReward, rewardText } from './rewards.js';
 import { randomUUID, randomInt } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -12,14 +13,33 @@ const images = new Map();
 const button = Keyboard.button.callback;
 const keyboard = Keyboard.inlineKeyboard;
 
-function newOffer(opened) {
-  const pool = cards.slice(1).map(c => c.id).filter(id =>
-    !opened.includes(id) && (opened.length || id <= 18 || id >= 31));
-  const ids = [];
-  while (pool.length && ids.length < 3) {
-    ids.push(pool.splice(randomInt(pool.length), 1)[0]);
+// Каждый номер получает независимый шанс. В MAX уходит только UUID и номер.
+export function newOffer(p, roll = drawReward, token = randomUUID()) {
+  const used = p.cycle_cards ?? p.opened;
+  const choices = [];
+  for (const _ of m.choice) {
+    const reward = roll();
+    const gold = reward.level === 'gold';
+    const series = cards.slice(1).map(c => c.id).filter(id => (id >= 31) === gold);
+    const left = series.filter(id => !used.includes(id) && (p.opened.length || gold || id <= 18));
+    const pool = left.length ? left : series;
+    const fresh = pool.filter(id => !choices.some(c => c.id === id));
+    const options = fresh.length ? fresh : pool;
+    choices.push({ ...reward, id: options[randomInt(options.length)] });
   }
-  return { token: randomUUID(), ids };
+  return { token, choices };
+}
+
+export function markOpened(p, id) {
+  p.cycle_cards ??= [...p.opened];
+  if (p.cycle_cards.includes(id)) {
+    // Номер круга входит в уникальный ключ истории. Обновляем только исчерпанную серию.
+    p.round_no++;
+    p.cycle_cards = p.cycle_cards.filter(card => (card >= 31) !== (id >= 31));
+  }
+  p.cycle_cards.push(id);
+  if (!p.opened.includes(id)) p.opened.push(id);
+  p.offer = null;
 }
 
 async function photo(ctx, id, caption = '', keys) {
@@ -54,18 +74,16 @@ async function show(ctx, p, greeting) {
   if (p.opened.length === total) {
     return ctx.reply(m.end, { attachments: [keyboard([[restart(p)]])] });
   }
-  p.offer ??= newOffer(p.opened);
-  const { ids, token } = p.offer;
-  const keys = keyboard([ids.map((_, i) => button(m.choice[i], 'wish:pick:' + token + ':' + i))]);
-  if (ids.length < 3) {
-    return ctx.reply('Осталось открыть последние подарки!', { attachments: [keys] });
-  }
+  if (!p.offer?.choices) p.offer = newOffer(p);
+  const { choices, token } = p.offer;
+  const keys = keyboard([choices.map((_, i) => button(m.choice[i], 'wish:pick:' + token + ':' + i))]);
   if (greeting) return photo(ctx, 0, greeting, keys);
-  return ctx.reply('🧸 Ещё одно желание? Выберите коробочку!\nОткрыто ' + p.opened.length + ' из ' + total,
+  return ctx.reply('🧸 Ещё одно желание? Выберите коробочку!\nСобрано ' + p.opened.length + ' из ' + total,
     { attachments: [keys] });
 }
 
-function result(ctx, p, id, token) {
+function result(ctx, p, draw, token) {
+  const id = draw.card;
   const done = p.opened.length === total;
   const [forward, invite, more, channel] = m.buttons;
   const keys = keyboard([
@@ -77,7 +95,8 @@ function result(ctx, p, id, token) {
   // Случайный UUID показа сохраняется в истории и при повторном нажатии.
   const variants = cards[id].captions;
   const caption = variants[parseInt(token.slice(0, 8), 16) % variants.length];
-  return photo(ctx, id, done ? caption + '\n\n' + m.end : caption, keys);
+  const text = [caption, rewardText(draw), done && m.end].filter(Boolean).join('\n\n');
+  return photo(ctx, id, text, keys);
 }
 
 async function play(ctx, action) {
@@ -104,6 +123,10 @@ export function enterWishes(ctx, invited = false) {
 
 export async function wishCallback(ctx, data) {
   await ctx.answerOnCallback({}).catch(() => {});
+  const chatType = ctx.message?.recipient?.chat_type;
+  if (chatType && chatType !== 'dialog') {
+    return ctx.reply('Откройте «Лавку чудес» в личном чате с Мишкой Максом 🎁');
+  }
   const [, action, token, index] = data.split(':');
   return play(ctx, async (p, draws) => {
     if (action === 'invite') {
@@ -114,23 +137,25 @@ export async function wishCallback(ctx, data) {
     if (action === 'reset' && token === String(p.round_no) && p.opened.length === total) {
       p.round_no++;
       p.opened = [];
+      p.cycle_cards = [];
       return show(ctx, p, m.start);
     }
     if (action === 'pick' || action === 'send') {
       const previous = await draws.lookup(token);
       if (previous && action === 'send') {
         await ctx.reply('Перешлите следующую открытку тому, кого хотите порадовать 💌');
-        return photo(ctx, previous);
+        return photo(ctx, previous.card);
       }
       if (previous) return result(ctx, p, previous, token);
       if (action === 'pick' && p.offer && token === p.offer.token && /^[012]$/.test(index)) {
-        const id = p.offer.ids[index];
-        if (id) {
-          await draws.record(token, id);
-          p.opened.push(id);
-          p.offer = null;
+        // Совместимость с коробочками, отправленными до запуска розыгрыша.
+        const offer = p.offer.choices ? p.offer : newOffer(p, drawReward, token);
+        const choice = offer.choices[index];
+        if (choice) {
+          markOpened(p, choice.id);
+          const draw = await draws.record(token, choice.id, choice);
           // Запись и прогресс фиксируются только после успешной отправки.
-          return result(ctx, p, id, token);
+          return result(ctx, p, draw, token);
         }
       }
     }
