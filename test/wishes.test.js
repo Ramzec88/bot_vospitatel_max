@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { basename } from 'node:path';
-import { access } from 'node:fs/promises';
+import { Bot } from '@maxhub/max-bot-api';
 import { randomInt } from 'node:crypto';
 import pg from 'pg';
 
@@ -17,14 +16,31 @@ test('Лавка чудес — от входа до нового круга', {
   t.after(() => db.end());
   const user = -randomInt(1000000, 1000000000);
   const log = [];
+  const api = new Bot('test').api;
+  // Перехватываем HTTP после сериализации запроса библиотекой MAX.
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const path = new URL(url).pathname;
+    if (path === '/uploads') return Response.json({ url: 'https://example.invalid/photo' });
+    if (path === '/photo') {
+      const file = options.body.get('data');
+      const bytes = await new Request(url, options).arrayBuffer();
+      assert.ok(bytes.byteLength > 10000);
+      return Response.json({ photos: { '1': { token: file.name } } });
+    }
+    assert.equal(path, '/messages');
+    const { text, attachments = [] } = JSON.parse(options.body);
+    const image = attachments.find(a => a.type === 'image');
+    const keys = attachments.find(a => a.type === 'inline_keyboard');
+    log.push({ text, image: image?.payload.photos['1'].token, buttons: keys?.payload.buttons.flat() });
+    return Response.json({ message: {} });
+  });
   const ctx = {
     user: { user_id: user }, startPayload: 'fortune', botInfo: { username: 'test_bot' },
-    api: { async uploadImage({ source }) { await access(source); return basename(source); } },
+    api,
     async answerOnCallback() {},
     async reply(text, { attachments = [] } = {}) {
       if (this.fail) { this.fail = false; throw new Error('offline'); }
-      log.push({ text, image: attachments.find(a => typeof a === 'string'),
-        buttons: attachments.find(a => a.type === 'inline_keyboard')?.payload.buttons.flat() });
+      return api.sendMessageToChat(123, text, { attachments });
     },
   };
   const last = () => log.at(-1);

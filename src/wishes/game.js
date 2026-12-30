@@ -30,7 +30,8 @@ async function photo(ctx, id, caption = '', keys) {
   }
   const pending = images.get(id);
   try {
-    const image = await pending;
+    // SDK сериализует тело через JSON.stringify, а ImageAttachment предоставляет toJson().
+    const image = (await pending).toJson();
     for (let attempt = 0; ; attempt++) {
       try {
         return await ctx.reply(caption, { attachments: keys ? [image, keys] : [image] });
