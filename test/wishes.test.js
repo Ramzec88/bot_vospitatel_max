@@ -5,13 +5,24 @@ import { randomInt } from 'node:crypto';
 import pg from 'pg';
 
 test('Лавка чудес — от входа до нового круга', { skip: !process.env.TEST_DATABASE_URL }, async t => {
-  process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+  // Тесты с кодами всегда работают в отдельной схеме без реальных призов.
+  const root = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
+  await root.connect();
+  const schema = 'wishes_test_' + randomInt(1000000000);
+  await root.query('CREATE SCHEMA ' + schema);
+  t.after(async () => {
+    await root.query('DROP SCHEMA ' + schema + ' CASCADE');
+    await root.end();
+  });
+  const url = new URL(process.env.TEST_DATABASE_URL);
+  url.searchParams.set('options', '-c search_path=' + schema);
+  process.env.DATABASE_URL = url.href;
   t.mock.method(Date, 'now', () => Date.parse('2026-12-31T12:00:00Z'));
-  const { initDatabase } = await import('../src/database/db.js');
+  const { initDatabase, withWishPlayer, addFortunePrize } = await import('../src/database/db.js');
   const { handleBotStarted, handleStartCommand } = await import('../src/handlers/start.js');
   const { handleCallback } = await import('../src/handlers/generate.js');
   await initDatabase();
-  const db = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
+  const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
   await db.connect();
   t.after(() => db.end());
   const user = -randomInt(1000000, 1000000000);
@@ -50,7 +61,7 @@ test('Лавка чудес — от входа до нового круга', {
   assert.equal(last().image, '00.jpg');
   assert.match(last().text, /А теперь ваша очередь!/);
   const original = last().buttons;
-  const { ids } = (await state()).offer;
+  const ids = (await state()).offer.choices.map(c => c.id);
   assert.equal(new Set(ids).size, 3);
   assert.ok(ids.every(id => id <= 18 || id >= 31));
   await handleStartCommand({ ...ctx, message: { body: { text: '/start fortune' } } });
@@ -79,8 +90,12 @@ test('Лавка чудес — от входа до нового круга', {
   const seen = new Set([first.image]);
   for (let left = 34; left; left--) {
     await click(first.buttons[2]);
-    assert.equal(last().buttons.length, Math.min(left, 3));
-    if (left < 3) assert.equal(last().image, undefined);
+    assert.equal(last().buttons.length, 3);
+    // Принудительно выбираем следующую недостающую карточку для проверки финала.
+    const { offer, opened } = await state();
+    const id = Array.from({ length: 35 }, (_, i) => i + 1).find(i => !opened.includes(i));
+    offer.choices[2] = { id, level: id >= 31 ? 'gold' : 'bronze', award: false };
+    await db.query('UPDATE max_wishes_2027 SET offer=$1 WHERE user_id=$2', [offer, user]);
     await click(last().buttons.at(-1));
     seen.add(last().image);
   }
@@ -94,4 +109,56 @@ test('Лавка чудес — от входа до нового круга', {
   assert.deepEqual((await state()).opened, []);
   await click({ payload: 'fortune:2' });
   assert.equal(last().image, '00.jpg');
+  const player = user - 2000000000;
+  const win = (level, token, card, uid = player) => withWishPlayer(uid, async (p, draws) => {
+    await draws.record(token, card, { level, award: true });
+  });
+  const lookup = async token => {
+    let result;
+    await withWishPlayer(player, async (_, draws) => { result = await draws.lookup(token); });
+    return result;
+  };
+  await addFortunePrize('gold', 'OLD', '2000-01-01');
+  await win('gold', 'empty', 31);
+  assert.equal((await lookup('empty')).code, null);
+  for (const level of ['gold', 'silver']) {
+    await addFortunePrize(level, level + '-1');
+    await addFortunePrize(level, level + '-2');
+  }
+  await assert.rejects(withWishPlayer(player, async (_, draws) => {
+    await draws.record('failed', 32, { level: 'gold', award: true });
+    throw new Error('offline');
+  }), /offline/);
+  assert.equal(await lookup('failed'), undefined);
+  await win('gold', 'first', 32);
+  await win('silver', 'second', 7);
+  assert.equal((await lookup('first')).code, 'gold-1');
+  assert.equal((await lookup('second')).code, 'silver-1');
+  await withWishPlayer(player, async p => { p.round_no++; });
+  await win('gold', 'third', 33);
+  await win('silver', 'fourth', 8);
+  assert.equal((await lookup('third')).code, null);
+  assert.equal((await lookup('fourth')).code, null);
+  assert.equal((await lookup('first')).code, 'gold-1');
+  await Promise.all([win('gold', 'a', 31, player - 1), win('gold', 'b', 31, player - 2)]);
+  const used = await db.query('SELECT code FROM fortune_prizes WHERE used_by IS NOT NULL ORDER BY code');
+  assert.deepEqual(used.rows.map(r => r.code), ['gold-1', 'gold-2', 'silver-1']);
+  const force = async (id, level) => {
+    await click({ payload: 'wish:more' });
+    const { offer } = await state();
+    offer.choices[0] = { id, level, award: true };
+    await db.query('UPDATE max_wishes_2027 SET offer=$1 WHERE user_id=$2', [offer, user]);
+    await click(last().buttons[0]);
+  };
+  await force(1, 'silver');
+  assert.match(last().text, /silver-2/);
+  await click(last().buttons[0]);
+  assert.equal(last().text, '');
+  await addFortunePrize('silver', 'silver-3');
+  await force(2, 'silver');
+  assert.match(last().text, /🥈/);
+  assert.doesNotMatch(last().text, /silver-/);
+  await addFortunePrize('gold', 'gold-3');
+  await force(31, 'gold');
+  assert.match(last().text, /gold-3/);
 });
