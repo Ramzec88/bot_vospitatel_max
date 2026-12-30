@@ -74,7 +74,10 @@ function result(ctx, p, id, token) {
     [done ? restart(p) : button(more, 'wish:more')],
     [Keyboard.button.link(channel, CHANNEL_URL)],
   ]);
-  return photo(ctx, id, done ? m.end : m.after, keys);
+  // Случайный UUID показа сохраняется в истории и при повторном нажатии.
+  const variants = cards[id].captions;
+  const caption = variants[parseInt(token.slice(0, 8), 16) % variants.length];
+  return photo(ctx, id, done ? caption + '\n\n' + m.end : caption, keys);
 }
 
 async function play(ctx, action) {
