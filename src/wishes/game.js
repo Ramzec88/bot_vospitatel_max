@@ -61,7 +61,7 @@ async function show(ctx, p, greeting) {
     return ctx.reply('Осталось открыть последние подарки!', { attachments: [keys] });
   }
   if (greeting) return photo(ctx, 0, greeting, keys);
-  return ctx.reply('🧸 Ещё одно желание? Выбери коробочку!\nОткрыто ' + p.opened.length + ' из ' + total,
+  return ctx.reply('🧸 Ещё одно желание? Выберите коробочку!\nОткрыто ' + p.opened.length + ' из ' + total,
     { attachments: [keys] });
 }
 
@@ -116,7 +116,7 @@ export async function wishCallback(ctx, data) {
     if (action === 'pick' || action === 'send') {
       const previous = await draws.lookup(token);
       if (previous && action === 'send') {
-        await ctx.reply('Перешли следующую картинку тому, кого хочешь порадовать 💌');
+        await ctx.reply('Перешлите следующую открытку тому, кого хотите порадовать 💌');
         return photo(ctx, previous);
       }
       if (previous) return result(ctx, p, previous, token);
