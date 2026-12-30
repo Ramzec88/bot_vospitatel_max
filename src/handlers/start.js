@@ -2,6 +2,7 @@ import { setUserTier, setGroupTier, getUserTier, addBonusGenerations, recordRefe
 import { mainMenuKeyboard } from '../utils/keyboard.js';
 import { TIER_LIMITS, REFERRAL_BONUS, CHANNEL_URL, CHANNEL_NAME } from '../config.js';
 import { isValidGroupPayload } from '../utils/groupInvite.js';
+import { handleFortuneStart } from './fortune.js';
 
 const WELCOME_TEXT =
 `👋 Добро пожаловать в «Помощник воспитателя»!
@@ -61,6 +62,12 @@ export async function handleBotStarted(ctx) {
   const userId = ctx.user?.user_id;
   const payload = ctx.startPayload;
 
+  // Диплинк на новогодние предсказания — показываем отдельный сценарий, без обычного приветствия
+  if (payload === 'fortune') {
+    await handleFortuneStart(ctx);
+    return;
+  }
+
   if (userId && payload) {
     if (PAYLOAD_TIERS[payload]) {
       const newTier = PAYLOAD_TIERS[payload];
@@ -104,6 +111,12 @@ export async function handleStartCommand(ctx) {
   const text = ctx.message?.body?.text ?? '';
   const parts = text.trim().split(/\s+/);
   const payload = parts[1];
+
+  // Диплинк на новогодние предсказания (повторный переход после первого /start)
+  if (payload === 'fortune') {
+    await handleFortuneStart(ctx);
+    return;
+  }
 
   if (userId && payload) {
     if (PAYLOAD_TIERS[payload]) {

@@ -105,6 +105,20 @@ export async function handleCallback(ctx) {
     return;
   }
 
+  // fortune:1 / fortune:2 / fortune:3 — выбор печеньки
+  if (/^fortune:\d$/.test(data)) {
+    const { handleFortuneChoice } = await import('./fortune.js');
+    await handleFortuneChoice(ctx);
+    return;
+  }
+
+  // fortune_again — открыть ещё одну
+  if (data === 'fortune_again') {
+    const { handleFortuneAgain } = await import('./fortune.js');
+    await handleFortuneAgain(ctx);
+    return;
+  }
+
   // cmd:*
   if (data.startsWith('cmd:')) {
     const cmd = data.split(':')[1];

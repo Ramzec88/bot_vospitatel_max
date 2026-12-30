@@ -42,6 +42,34 @@ export async function initDatabase() {
     );
   `);
 
+  // Новогодние предсказания (общие с Telegram-ботом — одна БД, один пул призов)
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS fortune_events (
+      id        BIGSERIAL PRIMARY KEY,
+      user_id   BIGINT NOT NULL,
+      kind      TEXT NOT NULL CHECK (kind IN ('open', 'draw')),
+      level     TEXT CHECK (level IN ('bronze', 'silver', 'gold')),
+      text      TEXT,
+      platform  TEXT NOT NULL DEFAULT 'telegram',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_fortune_events_user ON fortune_events(user_id);`);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS fortune_prizes (
+      id          BIGSERIAL PRIMARY KEY,
+      prize_type  TEXT NOT NULL CHECK (prize_type IN ('silver', 'gold')),
+      code        TEXT NOT NULL,
+      expires_at  DATE,
+      used_by     BIGINT,
+      used_at     TIMESTAMPTZ,
+      created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+
+  await pool.query(`ALTER TABLE fortune_events ADD COLUMN IF NOT EXISTS platform TEXT DEFAULT 'telegram';`);
+
   // Миграция: добавляем колонки, если их нет
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS platform TEXT DEFAULT 'telegram';`);
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();`);
@@ -271,4 +299,65 @@ export async function getAdminStats() {
     genMonth: parseInt(genMonth[0]?.cnt ?? '0', 10),
     genByType,
   };
+}
+
+// ── Новогодние предсказания (fortune) ───────────────────────────────
+
+export async function addFortuneEvent(userId, kind, level = null, text = null, platform = 'max') {
+  const { rows } = await pool.query(
+    `INSERT INTO fortune_events (user_id, kind, level, text, platform)
+     VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+    [userId, kind, level, text, platform],
+  );
+  return rows[0].id;
+}
+
+/**
+ * Возвращает тексты уже показанных пользователю предсказаний (чтобы не повторяться).
+ */
+export async function getUserFortuneHistory(userId) {
+  const { rows } = await pool.query(
+    `SELECT text FROM fortune_events
+     WHERE user_id = $1 AND kind = 'draw' AND text IS NOT NULL
+     ORDER BY created_at ASC`,
+    [userId],
+  );
+  return rows.map((r) => r.text);
+}
+
+/**
+ * Атомарно резервирует свободный код за пользователем (без race condition).
+ * Возвращает строку приза или null, если свободных кодов нет.
+ */
+export async function claimPrize(type, userId) {
+  const { rows } = await pool.query(
+    `UPDATE fortune_prizes
+     SET used_by = $2, used_at = NOW()
+     WHERE id = (
+       SELECT id FROM fortune_prizes
+       WHERE prize_type = $1
+         AND used_by IS NULL
+         AND (expires_at IS NULL OR expires_at >= CURRENT_DATE)
+       ORDER BY id ASC
+       LIMIT 1
+       FOR UPDATE SKIP LOCKED
+     )
+     RETURNING *`,
+    [type, userId],
+  );
+  return rows[0] || null;
+}
+
+export async function addFortunePrize(type, code, expiresAt = null) {
+  await pool.query(
+    `INSERT INTO fortune_prizes (prize_type, code, expires_at) VALUES ($1, $2, $3)`,
+    [type, code, expiresAt],
+  );
+}
+
+export async function listFortunePrizes() {
+  const { rows } = await pool.query(
+    `SELECT * FROM fortune_prizes ORDER BY prize_type, used_by NULLS FIRST, id`,
+  );
+  return rows;
 }
