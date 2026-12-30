@@ -1,3 +1,4 @@
+import { enterWishes, wishCallback } from '../wishes/game.js';
 import { generateContent } from '../services/openrouter.js';
 import { getUsageThisMonth, incrementUsage, getBonusGenerations } from '../database/db.js';
 import { questionKeyboard, exitKeyboard, mainMenuKeyboard } from '../utils/keyboard.js';
@@ -64,6 +65,7 @@ export async function handleCallback(ctx) {
   const userId = ctx.user?.user_id;
   const data = ctx.callback?.payload;
   if (!data || typeof data !== 'string') return;
+  if (data.startsWith('wish:')) return wishCallback(ctx, data);
 
   const session = getSession(userId);
 
@@ -105,18 +107,10 @@ export async function handleCallback(ctx) {
     return;
   }
 
-  // fortune:1 / fortune:2 / fortune:3 — выбор печеньки
-  if (/^fortune:\d$/.test(data)) {
-    const { handleFortuneChoice } = await import('./fortune.js');
-    await handleFortuneChoice(ctx);
-    return;
-  }
-
-  // fortune_again — открыть ещё одну
-  if (data === 'fortune_again') {
-    const { handleFortuneAgain } = await import('./fortune.js');
-    await handleFortuneAgain(ctx);
-    return;
+  // Кнопки из старых сообщений открывают новый выбор.
+  if (/^fortune:[123]$/.test(data) || data === 'fortune_again') {
+    await ctx.answerOnCallback({}).catch(() => {});
+    return enterWishes(ctx);
   }
 
   // cmd:*

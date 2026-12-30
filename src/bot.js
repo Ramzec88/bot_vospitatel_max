@@ -1,3 +1,4 @@
+import { enterWishes } from './wishes/game.js';
 import { Bot } from '@maxhub/max-bot-api';
 import { config } from './config.js';
 import { initDatabase } from './database/db.js';
@@ -21,6 +22,7 @@ bot.on('bot_started', handleBotStarted);   // первый запуск / пер
 
 // Команды
 bot.command(/^start/,    handleStartCommand);
+bot.command('wishes', (ctx) => enterWishes(ctx));
 bot.command('limits',    handleLimits);
 bot.command('referral',  handleLimits); // реферальная ссылка показывается в /limits
 bot.command('cancel',    handleCancel);
