@@ -377,10 +377,23 @@ export async function claimPrize(type, userId, client = pool) {
 }
 
 export async function addFortunePrize(type, code, expiresAt = null) {
-  await pool.query(
-    `INSERT INTO fortune_prizes (prize_type, code, expires_at) VALUES ($1, $2, $3)`,
-    [type, code, expiresAt],
-  );
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    // Сериализуем повторные добавления кода из MAX без миграции общей таблицы.
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [code]);
+    const result = await client.query(
+      `INSERT INTO fortune_prizes (prize_type, code, expires_at)
+       SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM fortune_prizes WHERE code=$2)`,
+      [type, code, expiresAt]);
+    await client.query('COMMIT');
+    return result.rowCount === 1;
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 export async function listFortunePrizes() {

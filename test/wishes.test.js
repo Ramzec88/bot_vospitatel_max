@@ -17,6 +17,7 @@ test('Лавка чудес — от входа до нового круга', {
   const url = new URL(process.env.TEST_DATABASE_URL);
   url.searchParams.set('options', '-c search_path=' + schema);
   process.env.DATABASE_URL = url.href;
+  process.env.ADMIN_IDS = '456';
   t.mock.method(Date, 'now', () => Date.parse('2026-12-31T12:00:00Z'));
   const { initDatabase, withWishPlayer, addFortunePrize } = await import('../src/database/db.js');
   const { handleBotStarted, handleStartCommand } = await import('../src/handlers/start.js');
@@ -161,4 +162,27 @@ test('Лавка чудес — от входа до нового круга', {
   await addFortunePrize('gold', 'gold-3');
   await force(31, 'gold');
   assert.match(last().text, /gold-3/);
+  const { registerPrizeCommands } = await import('../src/handlers/fortune.js');
+  const bot = new Bot('test');
+  registerPrizeCommands(bot);
+  const command = (text, user_id = 456, chat_type = 'dialog') => bot.handleUpdate({
+    update_type: 'message_created', timestamp: Date.now(),
+    message: { sender: { user_id }, recipient: { chat_id: 123, chat_type }, body: { text } },
+  });
+  const count = log.length;
+  await command('/listprizes', 456, 'chat');
+  await command('/addprize gold DENIED', 123);
+  assert.equal(log.length, count);
+  await command('/addprize gold TEST-G 2027-12-30\\');
+  assert.match(last().text, /формате/);
+  await command('/addprize gold TEST-G 2027-12-30');
+  assert.match(last().text, /Код добавлен/);
+  await command('/addprize silver ТЕСТ27 2027-01-17');
+  assert.match(last().text, /Код добавлен/);
+  await command('/addprize silver ТЕСТ27 2027-01-17');
+  assert.match(last().text, /уже есть/);
+  await command('/listprizes');
+  assert.match(last().text, /TEST-G/);
+  assert.equal(last().text.split('ТЕСТ27').length, 2);
+  assert.doesNotMatch(last().text, /DENIED/);
 });

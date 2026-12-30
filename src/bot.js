@@ -6,7 +6,7 @@ import { handleStart, handleStartCommand, handleBotStarted } from './handlers/st
 import { handleCallback, handleDescription, handleCancel } from './handlers/generate.js';
 import { handleLimits } from './handlers/limits.js';
 import { handleAnalytics, handleBroadcastGroupLink } from './handlers/admin.js';
-import { handleAddPrize, handleListPrizes } from './handlers/fortune.js';
+import { registerPrizeCommands } from './handlers/fortune.js';
 import { checkAccess } from './middleware/checkAccess.js';
 
 // Инициализация БД перед стартом
@@ -28,8 +28,7 @@ bot.command('referral',  handleLimits); // реферальная ссылка �
 bot.command('cancel',    handleCancel);
 bot.command('analytics', handleAnalytics);
 bot.command('broadcast_group_link', handleBroadcastGroupLink);
-bot.command('addprize', handleAddPrize);
-bot.command('listprizes', handleListPrizes);
+registerPrizeCommands(bot);
 
 // Все нажатия inline-кнопок (callback)
 // Библиотека @maxhub/max-bot-api использует событие 'message_callback'
