@@ -88,7 +88,7 @@ test('Лавка чудес — от входа до нового круга', {
   await click(first.buttons[0]);
   assert.match(log.at(-2).text, /Перешлите/);
   assert.deepEqual(last(), { text: '', image: first.image, buttons: undefined });
-  assert.equal(first.buttons[1].text, '🎁 Предложить выбрать сюрприз');
+  assert.equal(first.buttons[1].text, '🎁 Подарить сюрприз коллеге');
   const beforeInvite = log.length;
   await click(first.buttons[1]);
   assert.equal(log.length, beforeInvite + 2);
