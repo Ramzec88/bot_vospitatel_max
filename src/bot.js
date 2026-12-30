@@ -5,7 +5,7 @@ import { initDatabase } from './database/db.js';
 import { handleStart, handleStartCommand, handleBotStarted } from './handlers/start.js';
 import { handleCallback, handleDescription, handleCancel } from './handlers/generate.js';
 import { handleLimits } from './handlers/limits.js';
-import { handleAnalytics, handleBroadcastGroupLink } from './handlers/admin.js';
+import { handleWishStats, handleAnalytics, handleBroadcastGroupLink } from './handlers/admin.js';
 import { registerPrizeCommands } from './handlers/fortune.js';
 import { checkAccess } from './middleware/checkAccess.js';
 
@@ -27,6 +27,7 @@ bot.command('limits',    handleLimits);
 bot.command('referral',  handleLimits); // реферальная ссылка показывается в /limits
 bot.command('cancel',    handleCancel);
 bot.command('analytics', handleAnalytics);
+bot.command('wishstats', handleWishStats);
 bot.command('broadcast_group_link', handleBroadcastGroupLink);
 registerPrizeCommands(bot);
 

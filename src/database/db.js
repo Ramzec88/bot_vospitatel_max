@@ -43,6 +43,11 @@ export async function initDatabase() {
   `);
 
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS max_wishes_2027_clicks (
+      callback_id TEXT PRIMARY KEY,
+      action TEXT NOT NULL,
+      clicked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
     CREATE TABLE IF NOT EXISTS max_wishes_2027 (
       user_id BIGINT PRIMARY KEY,
       round_no INTEGER NOT NULL DEFAULT 1,
@@ -446,4 +451,51 @@ export async function withWishPlayer(userId, play) {
   } finally {
     client.release();
   }
+}
+
+export async function recordWishClick(callbackId, action) {
+  await pool.query(
+    `INSERT INTO max_wishes_2027_clicks(callback_id,action) VALUES ($1,$2)
+     ON CONFLICT (callback_id) DO NOTHING`, [callbackId, action]);
+}
+
+export async function getWishStats() {
+  // Один снимок для всех показателей. Посетители могут заходить обоими способами.
+  const { rows: [stats] } = await pool.query(`
+    WITH players AS (
+      SELECT user_id, invitations, visits,
+        EXISTS (SELECT 1 FROM max_wishes_2027_draws d WHERE d.user_id=p.user_id) AS played
+      FROM max_wishes_2027 p
+    )
+    SELECT * FROM (
+      SELECT count(*) FILTER (WHERE played) participants,
+        count(*) FILTER (WHERE visits + invitations > 0) visitors,
+        count(*) FILTER (WHERE invitations > 0) invited,
+        count(*) FILTER (WHERE invitations > 0 AND played) invited_players,
+        coalesce(sum(invitations),0) invite_visits
+      FROM players
+    ) u CROSS JOIN (
+      SELECT count(*) draws,
+        count(*) FILTER (WHERE (opened_at AT TIME ZONE 'Europe/Moscow')::date =
+          (now() AT TIME ZONE 'Europe/Moscow')::date) today,
+        count(*) FILTER (WHERE level='gold') gold,
+        count(*) FILTER (WHERE level='silver') silver,
+        count(*) FILTER (WHERE level='bronze') bronze,
+        count(*) FILTER (WHERE level IS NULL) legacy,
+        count(*) FILTER (WHERE level='gold' AND prize_id IS NOT NULL) gold_won,
+        count(*) FILTER (WHERE level='silver' AND prize_id IS NOT NULL) silver_won
+      FROM max_wishes_2027_draws
+    ) d CROSS JOIN (
+      SELECT count(*) FILTER (WHERE prize_type='gold') gold_left,
+        count(*) FILTER (WHERE prize_type='silver') silver_left
+      FROM fortune_prizes
+      WHERE used_by IS NULL AND (expires_at IS NULL OR expires_at >= CURRENT_DATE)
+    ) inventory CROSS JOIN (
+      SELECT coalesce(jsonb_object_agg(action,n),'{}'::jsonb) clicks,
+        to_char(min(first_click) AT TIME ZONE 'Europe/Moscow','DD.MM.YYYY HH24:MI') since
+      FROM (SELECT action, count(*) n, min(clicked_at) first_click
+            FROM max_wishes_2027_clicks GROUP BY action) grouped
+    ) activity
+  `);
+  return stats;
 }

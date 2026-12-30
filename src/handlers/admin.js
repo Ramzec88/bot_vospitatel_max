@@ -1,5 +1,5 @@
 import { Keyboard } from '@maxhub/max-bot-api';
-import { getAdminStats, getRecentGenerations, getAllUserIds } from '../database/db.js';
+import { getWishStats, getAdminStats, getRecentGenerations, getAllUserIds } from '../database/db.js';
 import { ADMIN_IDS, CONTENT_TYPE_LABELS } from '../config.js';
 import { exitKeyboard } from '../utils/keyboard.js';
 
@@ -9,6 +9,7 @@ function adminGuard(userId) {
 
 function analyticsKeyboard() {
   return Keyboard.inlineKeyboard([
+    [Keyboard.button.callback('🎄 Статистика предсказаний', 'admin:wishes')],
     [Keyboard.button.callback('📋 Последние запросы', 'admin:logs:0')],
     [Keyboard.button.callback('🔙 Главное меню', 'cmd:start')],
   ]);
@@ -30,8 +31,6 @@ function logsKeyboard(offset) {
 export async function handleAnalytics(ctx) {
   const userId = ctx.user?.user_id;
 
-  console.log(`[admin] userId="${userId}" type=${typeof userId} ADMIN_IDS=${JSON.stringify(ADMIN_IDS)}`);
-
   if (!adminGuard(userId)) {
     await ctx.reply(`⛔ Нет доступа. Ваш ID: ${userId}`);
     return;
@@ -41,6 +40,7 @@ export async function handleAnalytics(ctx) {
 }
 
 export async function sendAnalytics(ctx) {
+  if (!adminGuard(ctx.user?.user_id)) return;
   const stats = await getAdminStats();
 
   const tierLines = stats.byTier.map(
@@ -60,6 +60,54 @@ export async function sendAnalytics(ctx) {
     `По типам (месяц):\n${typeLines}`;
 
   await ctx.reply(text, { attachments: [analyticsKeyboard()], format: 'markdown' });
+}
+
+export async function handleWishStats(ctx) {
+  if (!adminGuard(ctx.user?.user_id) || ctx.message?.recipient?.chat_type !== 'dialog') return;
+  const s = await getWishStats();
+  const ratio = (n, d) => (Number(d) ? n / d : 0).toLocaleString('ru-RU', { maximumFractionDigits: 1 });
+  const c = s.clicks;
+  const text = [
+    '🎄 Лавка чудес • 2027',
+    'За всё время в MAX',
+    '',
+    '👋 Посетили лавку — ' + s.visitors,
+    '👥 Открыли хотя бы один подарок — ' + s.participants,
+    '🎁 Открыто подарков — ' + s.draws,
+    'В среднем на участника — ' + ratio(s.draws, s.participants),
+    'Сегодня открыто (МСК) — ' + s.today,
+    '',
+    'Предсказания',
+    '🥇 Золотые — ' + s.gold,
+    '🥈 Серебряные — ' + s.silver,
+    '🥉 Бронзовые — ' + s.bronze,
+    ...(Number(s.legacy) ? ['До введения уровней — ' + s.legacy] : []),
+    '',
+    '🎟 Коды выданы в MAX',
+    'Доступ в «Кладовую» — ' + s.gold_won,
+    'Скидка 50% — ' + s.silver_won,
+    'Остаток действующих кодов (MAX и Telegram)',
+    '🥇 ' + s.gold_left + '  ·  🥈 ' + s.silver_left,
+    '',
+    '💌 По приглашению',
+    'Входов — ' + s.invite_visits + ', человек — ' + s.invited,
+    'Из них открыли подарок — ' + s.invited_players,
+    'Доля среди участников — ' + ratio(100 * s.invited_players, s.participants) + '%',
+    '',
+    '📊 Нажатия' + (s.since ? ' с ' + s.since + ' МСК' : ' после обновления'),
+    'Коробочки 1 / 2 / 3 — ' + [c.box0, c.box1, c.box2].map(n => n ?? 0).join(' / '),
+    'Переслать открытку — ' + (c.send ?? 0),
+    'Предложить выбрать сюрприз — ' + (c.invite ?? 0),
+    'Запросить ссылку на канал — ' + (c.channel ?? 0),
+    'Открыть ещё — ' + (c.more ?? 0),
+    'Перемешать подарки — ' + (c.reset ?? 0),
+    '',
+    'MAX не подтверждает пересылку или подписку.',
+  ].join('\n');
+  await ctx.reply(text, { attachments: [Keyboard.inlineKeyboard([
+    [Keyboard.button.callback('🔄 Обновить', 'admin:wishes')],
+    [Keyboard.button.callback('📈 Общая статистика', 'admin:stats')],
+  ])] });
 }
 
 export async function handleAdminLogs(ctx, offset) {

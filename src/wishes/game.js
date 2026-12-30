@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Keyboard } from '@maxhub/max-bot-api';
 import { CHANNEL_URL, config } from '../config.js';
-import { withWishPlayer } from '../database/db.js';
+import { recordWishClick, withWishPlayer } from '../database/db.js';
 
 const { messages: m, cards } = JSON.parse(readFileSync(new URL('./catalog.json', import.meta.url)));
 const total = cards.length - 1;
@@ -90,7 +90,7 @@ function result(ctx, p, draw, token) {
     [button(forward, 'wish:send:' + token)],
     [button(invite, 'wish:invite')],
     [done ? restart(p) : button(more, 'wish:more')],
-    [Keyboard.button.link(channel, CHANNEL_URL)],
+    [button(channel, 'wish:channel')],
   ]);
   // Случайный UUID показа сохраняется в истории и при повторном нажатии.
   const variants = cards[id].captions;
@@ -128,6 +128,17 @@ export async function wishCallback(ctx, data) {
     return ctx.reply('Откройте «Лавку чудес» в личном чате с Мишкой Максом 🎁');
   }
   const [, action, token, index] = data.split(':');
+  const metric = action === 'pick' ? 'box' + index : action;
+  if (['box0', 'box1', 'box2', 'invite', 'send', 'channel', 'more', 'reset'].includes(metric)) {
+    // Отдельно от выдачи: повторный клик или ошибка доставки тоже являются нажатием.
+    await recordWishClick(ctx.callback.callback_id ?? randomUUID(), metric)
+      .catch(err => console.error('Статистика кнопок', err.code ?? err.name));
+  }
+  if (action === 'channel') {
+    return ctx.reply('🧸 Мишка Макс для воспитателей', {
+      attachments: [keyboard([[Keyboard.button.link('Открыть канал', CHANNEL_URL)]])],
+    });
+  }
   return play(ctx, async (p, draws) => {
     if (action === 'invite') {
       const name = (ctx.botInfo?.username || config.botUsername || (await ctx.api.getMyInfo()).username)?.replace(/^@/, '');
