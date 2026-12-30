@@ -65,7 +65,8 @@ test('Лавка чудес — от входа до нового круга', {
   assert.equal(first.image, String(ids[1]).padStart(2,'0') + '.jpg');
   assert.equal(first.image, log.at(-2).image);
   assert.deepEqual((await state()).opened, [ids[1]]);
-  assert.match(first.text, /Поделитесь открыткой/);
+  assert.equal(first.text, log.at(-2).text);
+  assert.ok(first.text.length > 10);
   await click(first.buttons[0]);
   assert.match(log.at(-2).text, /Перешлите/);
   assert.deepEqual(last(), { text: '', image: first.image, buttons: undefined });
@@ -89,6 +90,7 @@ test('Лавка чудес — от входа до нового круга', {
   assert.equal((await state()).round_no, 2);
   await click(original[1]);
   assert.equal(last().image, first.image);
+  assert.equal(last().text, first.text);
   assert.deepEqual((await state()).opened, []);
   await click({ payload: 'fortune:2' });
   assert.equal(last().image, '00.jpg');
