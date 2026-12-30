@@ -78,7 +78,7 @@ async function show(ctx, p, greeting) {
   const { choices, token } = p.offer;
   const keys = keyboard([choices.map((_, i) => button(m.choice[i], 'wish:pick:' + token + ':' + i))]);
   if (greeting) return photo(ctx, 0, greeting, keys);
-  return ctx.reply('🧸 Ещё одно желание? Выберите коробочку!\nСобрано ' + p.opened.length + ' из ' + total,
+  return ctx.reply('🧸 Ещё одно желание? Выберите коробочку!',
     { attachments: [keys] });
 }
 

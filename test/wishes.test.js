@@ -123,6 +123,7 @@ test('Лавка чудес — от входа до нового круга', {
   const seen = new Set([first.image]);
   for (let left = 34; left; left--) {
     await click(first.buttons[2]);
+    assert.equal(last().text, '🧸 Ещё одно желание? Выберите коробочку!');
     assert.equal(last().buttons.length, 3);
     // Принудительно выбираем следующую недостающую карточку для проверки финала.
     const { offer, opened } = await state();
