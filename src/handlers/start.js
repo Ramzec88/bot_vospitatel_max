@@ -1,8 +1,8 @@
+import { enterWishes } from '../wishes/game.js';
 import { setUserTier, setGroupTier, getUserTier, addBonusGenerations, recordReferral } from '../database/db.js';
 import { mainMenuKeyboard } from '../utils/keyboard.js';
 import { TIER_LIMITS, REFERRAL_BONUS, CHANNEL_URL, CHANNEL_NAME } from '../config.js';
 import { isValidGroupPayload } from '../utils/groupInvite.js';
-import { handleFortuneStart } from './fortune.js';
 
 const WELCOME_TEXT =
 `👋 Добро пожаловать в «Помощник воспитателя»!
@@ -63,9 +63,8 @@ export async function handleBotStarted(ctx) {
   const payload = ctx.startPayload;
 
   // Диплинк на новогодние предсказания — показываем отдельный сценарий, без обычного приветствия
-  if (payload === 'fortune') {
-    await handleFortuneStart(ctx);
-    return;
+  if (payload === 'fortune' || payload === 'gift2027') {
+    return enterWishes(ctx, payload === 'gift2027');
   }
 
   if (userId && payload) {
@@ -113,9 +112,8 @@ export async function handleStartCommand(ctx) {
   const payload = parts[1];
 
   // Диплинк на новогодние предсказания (повторный переход после первого /start)
-  if (payload === 'fortune') {
-    await handleFortuneStart(ctx);
-    return;
+  if (payload === 'fortune' || payload === 'gift2027') {
+    return enterWishes(ctx, payload === 'gift2027');
   }
 
   if (userId && payload) {

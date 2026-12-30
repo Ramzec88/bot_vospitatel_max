@@ -42,6 +42,26 @@ export async function initDatabase() {
     );
   `);
 
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS max_wishes_2027 (
+      user_id BIGINT PRIMARY KEY,
+      round_no INTEGER NOT NULL DEFAULT 1,
+      opened INTEGER[] NOT NULL DEFAULT '{}',
+      offer JSONB,
+      visits INTEGER NOT NULL DEFAULT 0,
+      invitations INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS max_wishes_2027_draws (
+      user_id BIGINT REFERENCES max_wishes_2027(user_id),
+      token TEXT NOT NULL,
+      round_no INTEGER NOT NULL,
+      card INTEGER NOT NULL CHECK (card BETWEEN 1 AND 35),
+      opened_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (user_id, token),
+      UNIQUE (user_id, round_no, card)
+    );
+  `);
+
   // Новогодние предсказания (общие с Telegram-ботом — одна БД, один пул призов)
   await pool.query(`
     CREATE TABLE IF NOT EXISTS fortune_events (
@@ -360,4 +380,36 @@ export async function listFortunePrizes() {
     `SELECT * FROM fortune_prizes ORDER BY prize_type, used_by NULLS FIRST, id`,
   );
   return rows;
+}
+
+// Сериализуем выбор одного пользователя, в том числе между экземплярами бота.
+export async function withWishPlayer(userId, play) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('INSERT INTO max_wishes_2027(user_id) VALUES ($1) ON CONFLICT DO NOTHING', [userId]);
+    const { rows: [player] } = await client.query(
+      'SELECT * FROM max_wishes_2027 WHERE user_id=$1 FOR UPDATE', [userId]);
+    await play(player, {
+      async lookup(token) {
+        const { rows } = await client.query(
+          'SELECT card FROM max_wishes_2027_draws WHERE user_id=$1 AND token=$2', [userId, token]);
+        return rows[0]?.card;
+      },
+      async record(token, card) {
+        await client.query(
+          'INSERT INTO max_wishes_2027_draws(user_id,token,round_no,card) VALUES ($1,$2,$3,$4)',
+          [userId, token, player.round_no, card]);
+      },
+    });
+    await client.query(`UPDATE max_wishes_2027 SET round_no=$2, opened=$3, offer=$4,
+      visits=$5, invitations=$6 WHERE user_id=$1`,
+      [userId, player.round_no, player.opened, player.offer, player.visits, player.invitations]);
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
 }
